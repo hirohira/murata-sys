@@ -1,14 +1,16 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import VoiceRecorder from '@/components/VoiceRecorder';
 import ProjectPhotoPicker from '@/components/reports/ProjectPhotoPicker';
 import VoiceCamera, { type VoiceShot } from '@/components/reports/VoiceCamera';
 import { transcribeBlob } from '@/lib/audio-recording';
+import { SURVEY_CLOSING_DEFAULT } from '@/lib/report-pages-survey';
 import { resizeForUpload } from '@/lib/compress-photo';
 import {
   CHAT_SECTIONS,
+  fixedText,
   cleanTranscript,
   SECTION_BY_KEY,
   currentSection,
@@ -18,6 +20,7 @@ import {
   parseChat,
   sectionLabel,
   type ChatMessage,
+  type FixedTextKind,
   type ChatPhoto,
   type ChatSectionKey,
   type ReportChat,
@@ -466,6 +469,12 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
   };
 
   // 確認は画面内のボタンで行う（iPhoneのホーム画面アプリなどでは confirm() の確認窓が出ないことがある）
+  /** はじめ・おわりの一文を保存する（空にすると自動に戻る） */
+  const saveFixedText = (kind: FixedTextKind, text: string) => {
+    const t = text.trim().slice(0, 300);
+    mutate((prev) => [...prev.filter((m) => m.kind !== kind), ...(t ? [{ ...stamp(), kind, text: t } as ChatMessage] : [])]);
+  };
+
   const removeMessage = (id: string) => {
     mutate((prev) => prev.filter((m) => m.id !== id));
   };
@@ -581,7 +590,15 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
           </p>
         </Bubble>
 
+        <FixedTextCard
+          label="はじめのページの一文（全景の写真の下）"
+          value={fixedText(messages, 'intro')}
+          placeholder="自動（AIが作ります。例：雨漏りについて御報告をさせて頂きます。）"
+          onSave={(t) => saveFixedText('intro', t)}
+        />
+
         {messages.map((m) => {
+          if (m.kind === 'intro' || m.kind === 'closing') return null;
           if (m.kind === 'section') {
             const def = SECTION_BY_KEY[m.section];
             return (
@@ -779,6 +796,14 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
           );
         })}
 
+        <FixedTextCard
+          label="おわりのページの一文"
+          value={fixedText(messages, 'closing')}
+          placeholder={SURVEY_CLOSING_DEFAULT}
+          defaultIsText
+          onSave={(t) => saveFixedText('closing', t)}
+        />
+
         {generating && (
           <Bubble side="left" name="報告書アシスタント">
             <ol className="space-y-1">
@@ -964,6 +989,80 @@ function SaveBadge({ state, onRetry }: { state: SaveState; onRetry: () => void }
     <button type="button" onClick={onRetry} className="flex-shrink-0 text-xs font-medium text-red-600 underline">
       保存できませんでした（再試行）
     </button>
+  );
+}
+
+/** はじめ・おわりの一文の吹き出し（タップで直す。空にして保存すると自動に戻る） */
+function FixedTextCard({
+  label,
+  value,
+  placeholder,
+  defaultIsText = false,
+  onSave,
+}: {
+  label: string;
+  value?: string;
+  placeholder: string;
+  defaultIsText?: boolean; // 未入力のときに placeholder の文がそのまま使われる
+  onSave: (text: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState('');
+  const id = useId();
+  return (
+    <div className="rounded-xl border border-dashed border-gray-300 bg-white/60 px-3.5 py-2.5 text-sm">
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor={id} className="text-[11px] font-medium text-gray-500">
+          {label}
+        </label>
+        {!editing && (
+          <button
+            type="button"
+            onClick={() => {
+              setText(value ?? (defaultIsText ? placeholder : ''));
+              setEditing(true);
+            }}
+            className="min-h-[32px] flex-shrink-0 touch-manipulation px-1 text-xs font-medium text-murata-primary underline"
+          >
+            直す
+          </button>
+        )}
+      </div>
+      {editing ? (
+        <div className="mt-1.5 space-y-2">
+          <textarea
+            id={id}
+            autoFocus
+            rows={2}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={placeholder}
+            className="form-input w-full text-[15px] leading-snug"
+          />
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] text-gray-500">空にして保存すると自動に戻ります</span>
+            <div className="flex gap-2">
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditing(false)}>
+                やめる
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => {
+                  // 決まった文のまま保存したときは、自動のままにしておく
+                  onSave(defaultIsText && text.trim() === placeholder ? '' : text);
+                  setEditing(false);
+                }}
+              >
+                保存
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <p className={`mt-0.5 whitespace-pre-wrap ${value ? 'text-gray-900' : 'text-gray-500'}`}>{value || placeholder}</p>
+      )}
+    </div>
   );
 }
 

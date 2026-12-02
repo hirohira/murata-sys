@@ -60,8 +60,8 @@ export function fallbackPlan(parsed: ParsedChat, project: Project): ChatPlan {
   parsed.sections.forEach((s) => counts.set(s.key, (counts.get(s.key) || 0) + 1));
   return {
     construction_name: project.site_name,
-    intro: parsed.preface.join('\n') || SURVEY_INTRO_DEFAULT,
-    closing: SURVEY_CLOSING_DEFAULT,
+    intro: parsed.intro || parsed.preface.join('\n') || SURVEY_INTRO_DEFAULT,
+    closing: parsed.closing || SURVEY_CLOSING_DEFAULT,
     sections: parsed.sections.map((s) => ({
       sid: s.sid,
       title: defaultTitle(s, (counts.get(s.key) || 0) > 1),
@@ -171,8 +171,9 @@ export async function planChatReport(parsed: ParsedChat, project: Project, repor
     const bySid = new Map(got.sections.map((s) => [String(s?.sid), s]));
     const plan: ChatPlan = {
       construction_name: (got.construction_name || '').trim().slice(0, 60) || fallback.construction_name,
-      intro: (got.intro || '').trim().slice(0, 200) || fallback.intro,
-      closing: SURVEY_CLOSING_DEFAULT,
+      // チャットで直した一文があれば、AIの文より優先する
+      intro: parsed.intro || (got.intro || '').trim().slice(0, 200) || fallback.intro,
+      closing: fallback.closing,
       sections: fallback.sections.map((f) => {
         const s = bySid.get(f.sid);
         const caps = Array.isArray(s?.captions) ? s!.captions : [];

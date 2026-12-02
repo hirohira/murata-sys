@@ -117,7 +117,11 @@ interface Base {
 export type ChatMessage =
   | (Base & { kind: 'section'; section: ChatSectionKey; index: number; topic?: string })
   | (Base & { kind: 'photos'; photos: ChatPhoto[] })
-  | (Base & { kind: 'text'; text: string });
+  | (Base & { kind: 'text'; text: string })
+  // はじめのページ（全景の写真の下）・おわりのページの一文。チャットに1つずつ。タイムラインには出さない
+  | (Base & { kind: 'intro' | 'closing'; text: string });
+
+export type FixedTextKind = 'intro' | 'closing';
 
 export interface ReportChat {
   id: string;
@@ -182,6 +186,18 @@ export interface ParsedChat {
   preface: string[];
   sections: ParsedSection[];
   photoCount: number;
+  /** チャットで直した「はじめの一文」「おわりの一文」（なければ自動） */
+  intro?: string;
+  closing?: string;
+}
+
+/** チャットで直した「はじめの一文」「おわりの一文」 */
+export function fixedText(messages: ChatMessage[], kind: FixedTextKind): string | undefined {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m.kind === kind) return m.text.trim() || undefined;
+  }
+  return undefined;
 }
 
 export function parseChat(messages: ChatMessage[]): ParsedChat {
@@ -215,6 +231,7 @@ export function parseChat(messages: ChatMessage[]): ParsedChat {
       photoCount += m.photos.length;
       continue;
     }
+    if (m.kind === 'intro' || m.kind === 'closing') continue;
     const t = m.text.trim();
     if (!t || isCreateRequest(t)) continue;
     if (!cur) preface.push(t);
@@ -222,7 +239,13 @@ export function parseChat(messages: ChatMessage[]): ParsedChat {
     else cur.groups[cur.groups.length - 1].notes.push(t);
   }
 
-  return { preface, sections: sections.filter((s) => s.groups.length > 0 || s.notes.length > 0 || s.topic), photoCount };
+  return {
+    preface,
+    sections: sections.filter((s) => s.groups.length > 0 || s.notes.length > 0 || s.topic),
+    photoCount,
+    intro: fixedText(messages, 'intro'),
+    closing: fixedText(messages, 'closing'),
+  };
 }
 
 export function newMessageId(): string {
@@ -265,6 +288,8 @@ export function sanitizeMessages(input: unknown): ChatMessage[] | null {
       out.push({ ...base, kind: 'photos', photos });
     } else if (m.kind === 'text' && typeof m.text === 'string') {
       out.push({ ...base, kind: 'text', text: m.text.slice(0, 2000) });
+    } else if ((m.kind === 'intro' || m.kind === 'closing') && typeof m.text === 'string') {
+      out.push({ ...base, kind: m.kind, text: m.text.slice(0, 300) });
     } else {
       return null;
     }
