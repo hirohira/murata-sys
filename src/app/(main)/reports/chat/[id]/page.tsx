@@ -477,6 +477,39 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
     mutate((prev) => [...prev.filter((m) => m.kind !== kind), ...(t ? [{ ...stamp(), kind, text: t } as ChatMessage] : [])]);
   };
 
+  /**
+   * 区分（章）を写真・コメントごと1つ上・下へ動かす。報告書の章の順番もこれに合わせて変わる
+   * 全景は報告書の最初のページなので動かさない（全景より上にも動かさない）
+   */
+  const moveSection = (id: string, dir: -1 | 1) => {
+    mutate((prev) => {
+      // 区分ごとのかたまりに分ける（最初の区分より前の投稿は先頭に残す）
+      const head: ChatMessage[] = [];
+      const blocks: ChatMessage[][] = [];
+      for (const m of prev) {
+        if (m.kind === 'section') blocks.push([m]);
+        else if (blocks.length === 0) head.push(m);
+        else blocks[blocks.length - 1].push(m);
+      }
+      const i = blocks.findIndex((b) => b[0].id === id);
+      const j = i + dir;
+      if (i < 0 || j < 0 || j >= blocks.length) return prev;
+      const isOverview = (b: ChatMessage[]) => b[0].kind === 'section' && b[0].section === '全景';
+      if (isOverview(blocks[i]) || isOverview(blocks[j])) return prev;
+      [blocks[i], blocks[j]] = [blocks[j], blocks[i]];
+      // 原因①②などの番号を、並びの順に付け直す
+      const counter: Record<string, number> = {};
+      const renumbered = blocks.map((b) => {
+        const sec = b[0];
+        if (sec.kind !== 'section') return b;
+        counter[sec.section] = (counter[sec.section] || 0) + 1;
+        return [{ ...sec, index: counter[sec.section] }, ...b.slice(1)];
+      });
+      return [...head, ...renumbered.flat()];
+    });
+    focusRef.current = id;
+  };
+
   const removeMessage = (id: string) => {
     mutate((prev) => prev.filter((m) => m.id !== id));
   };
@@ -646,6 +679,37 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
                     </button>
                   )}
                   <span className="h-px flex-1 bg-gray-300" />
+                  {m.section !== '全景' && (() => {
+                    // 動かせる相手（全景以外の区分）が上・下にあるか
+                    const secs = messages.filter((x) => x.kind === 'section');
+                    const k = secs.findIndex((x) => x.id === m.id);
+                    const above = secs[k - 1];
+                    const below = secs[k + 1];
+                    const canUp = !!above && !(above.kind === 'section' && above.section === '全景');
+                    const canDown = !!below;
+                    return (
+                      <span className="flex items-center">
+                        <button
+                          type="button"
+                          onClick={() => moveSection(m.id, -1)}
+                          disabled={!canUp}
+                          aria-label={`${sectionLabel(m, messages)}を上へ`}
+                          className="flex h-8 w-8 touch-manipulation items-center justify-center rounded-full text-base text-gray-600 hover:bg-gray-200 disabled:opacity-25"
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => moveSection(m.id, 1)}
+                          disabled={!canDown}
+                          aria-label={`${sectionLabel(m, messages)}を下へ`}
+                          className="flex h-8 w-8 touch-manipulation items-center justify-center rounded-full text-base text-gray-600 hover:bg-gray-200 disabled:opacity-25"
+                        >
+                          ↓
+                        </button>
+                      </span>
+                    );
+                  })()}
                   <DeleteButton onConfirm={() => removeMessage(m.id)} />
                 </div>
                 <Bubble side={m.by && m.by !== myName ? 'left' : 'right'} name={m.by} time={m.at}>
