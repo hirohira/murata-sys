@@ -113,13 +113,36 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
     })();
   }, [params.id]);
 
-  // 新しい投稿が来たら一番下へ
+  // 新しい投稿が来たら、その投稿の所へスクロールする（途中の区分に足したときはその位置、ふだんは一番下）
   const count = messages.length;
-  // 入力欄は画面の下に固定しているので、ページの一番下までスクロールする
+  const focusRef = useRef<string | null>(null);
+  const scrollToMessage = (id: string) => {
+    setTimeout(() => document.getElementById(`msg-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
+  };
   useEffect(() => {
+    const focus = focusRef.current;
+    focusRef.current = null;
+    if (focus) {
+      scrollToMessage(focus);
+      return;
+    }
+    // 入力欄は画面の下に固定しているので、ページの一番下までスクロールする
     const id = setTimeout(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' }), 50);
     return () => clearTimeout(id);
   }, [count, generating, result, genError]);
+
+  // 投稿先の区分（区分のラベルを押すと、前の区分にも写真やコメントを足せる）
+  const [targetId, setTargetId] = useState<string | null>(null);
+  const targetRef = useRef<string | null>(null);
+  targetRef.current = targetId;
+  const targetOf = (list: ChatMessage[]): Extract<ChatMessage, { kind: 'section' }> | null => {
+    const t = targetRef.current ? list.find((m) => m.id === targetRef.current) : undefined;
+    return t && t.kind === 'section' ? t : currentSection(list);
+  };
+  const chooseTarget = (id: string) => {
+    targetRef.current = id;
+    setTargetId(id);
+  };
 
   // ── 保存（投稿のたびに少し待ってまとめて保存。保存中に変わったら続けて保存） ──
   const savingRef = useRef(false);
@@ -185,13 +208,45 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
 
   // ── 区分ボタン ──
   const pressSection = (key: ChatSectionKey) => {
-    mutate((prev) => [...prev, { ...stamp(), kind: 'section', section: key, index: nextSectionIndex(prev, key) }]);
     setNotice('');
+    const prev = messagesRef.current;
+    if (key === '全景') {
+      // 全景は報告書の最初の1ページだけ。すでにあれば新しく作らず、そこへ投稿する
+      const existing = prev.find((m) => m.kind === 'section' && m.section === '全景');
+      if (existing) {
+        chooseTarget(existing.id);
+        scrollToMessage(existing.id);
+        return;
+      }
+      // 報告書と同じく、チャットでも先頭（最初の区分の前）に置く
+      const sec: ChatMessage = { ...stamp(), kind: 'section', section: '全景', index: 1 };
+      const first = prev.findIndex((m) => m.kind === 'section');
+      chooseTarget(sec.id);
+      focusRef.current = sec.id;
+      mutate((list) => (first < 0 ? [...list, sec] : [...list.slice(0, first), sec, ...list.slice(first)]));
+      return;
+    }
+    const sec: ChatMessage = { ...stamp(), kind: 'section', section: key, index: nextSectionIndex(prev, key) };
+    chooseTarget(sec.id);
+    mutate((list) => [...list, sec]);
   };
 
-  /** 区分を選ぶ前に写真やコメントを投稿したときは「現状」を自動で入れる */
-  const ensureSection = (prev: ChatMessage[]): ChatMessage[] =>
-    currentSection(prev) ? prev : [...prev, { ...stamp(), kind: 'section', section: '現状', index: 1 }];
+  /** 投稿先の区分の最後に投稿を入れる（区分を選ぶ前なら「現状」を自動で入れる） */
+  const insertPosts = (prev: ChatMessage[], posts: ChatMessage[]): ChatMessage[] => {
+    let list = prev;
+    let target = targetOf(list);
+    if (!target) {
+      const sec = { ...stamp(), kind: 'section' as const, section: '現状' as const, index: 1 };
+      list = [...list, sec];
+      target = sec;
+      chooseTarget(sec.id);
+    }
+    const start = list.indexOf(target);
+    let end = list.findIndex((m, i) => i > start && m.kind === 'section');
+    if (end < 0) end = list.length;
+    else focusRef.current = posts[posts.length - 1]?.id ?? null; // 途中の区分に足したときはその位置を見せる
+    return [...list.slice(0, end), ...posts, ...list.slice(end)];
+  };
 
   // ── 写真 ──
   const uploadSlot = async (msgId: string, i: number) => {
@@ -355,8 +410,7 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
     if (files.length === 0 || !chat) return null;
     // 撮影日時の順に並べる（遠景→アップの順に撮っていれば、そのままの並びになる）
     if (!keepOrder) files.sort((a, b) => a.lastModified - b.lastModified);
-    const base = ensureSection(messagesRef.current);
-    const sec = currentSection(base)!;
+    const sec = targetOf(messagesRef.current);
     const msgId = newMessageId();
     uploadsRef.current[msgId] = { files, slots: files.map(() => null), notes: files.map(() => undefined) };
     const entry: PendingUpload = {
@@ -365,12 +419,12 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
       slots: files.map(() => null),
       status: files.map(() => 'uploading'),
       errors: files.map(() => undefined),
-      category: SECTION_BY_KEY[sec.section].category,
+      category: SECTION_BY_KEY[sec?.section ?? '現状'].category,
       method,
     };
     pendingRef.current = { ...pendingRef.current, [msgId]: entry };
     setPending(pendingRef.current);
-    mutate(() => [...base, { ...stamp(), id: msgId, kind: 'photos', photos: [] }]);
+    mutate((prev) => insertPosts(prev, [{ ...stamp(), id: msgId, kind: 'photos', photos: [] }]));
 
     // 2枚ずつ並行してアップ
     let next = 0;
@@ -387,7 +441,7 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
   const importProjectPhotos = (photos: ChapterPhoto[]) => {
     const chosen = photos.filter((p) => p.url && p.path).map((p) => ({ id: p.id, url: p.url!, path: p.path! }));
     if (chosen.length === 0) return;
-    mutate((prev) => [...ensureSection(prev), { ...stamp(), kind: 'photos', photos: chosen }]);
+    mutate((prev) => insertPosts(prev, [{ ...stamp(), kind: 'photos', photos: chosen }]));
     setPickerOpen(false);
   };
 
@@ -408,7 +462,7 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
       await generate();
       return;
     }
-    mutate((prev) => [...ensureSection(prev), { ...stamp(), kind: 'text', text }]);
+    mutate((prev) => insertPosts(prev, [{ ...stamp(), kind: 'text', text }]));
   };
 
   // 確認は画面内のボタンで行う（iPhoneのホーム画面アプリなどでは confirm() の確認窓が出ないことがある）
@@ -485,7 +539,7 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
   }
   if (!chat) return <p className="text-sm text-gray-500">読み込んでいます…</p>;
 
-  const active = currentSection(messages);
+  const active = targetOf(messages);
   const activeDef = active ? SECTION_BY_KEY[active.section] : null;
 
   return (
@@ -531,9 +585,23 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
           if (m.kind === 'section') {
             const def = SECTION_BY_KEY[m.section];
             return (
-              <div key={m.id} className="pt-2">
+              <div key={m.id} id={`msg-${m.id}`} className="pt-2">
                 <div className="flex items-center gap-2">
-                  <span className={`rounded-full px-3 py-1 text-xs font-bold text-white ${def.color}`}>{sectionLabel(m, messages)}</span>
+                  <button
+                    type="button"
+                    onClick={() => chooseTarget(m.id)}
+                    title="この区分に写真やコメントを足す"
+                    className={`rounded-full px-3 py-1 text-xs font-bold text-white ${def.color} ${active?.id === m.id ? 'ring-2 ring-offset-2 ring-gray-400' : ''}`}
+                  >
+                    {sectionLabel(m, messages)}
+                  </button>
+                  {active?.id === m.id ? (
+                    <span className="text-[11px] font-medium text-gray-600">← 投稿先</span>
+                  ) : (
+                    <button type="button" onClick={() => chooseTarget(m.id)} className="text-[11px] text-murata-primary underline">
+                      ここに足す
+                    </button>
+                  )}
                   <span className="h-px flex-1 bg-gray-300" />
                   <DeleteButton onConfirm={() => removeMessage(m.id)} />
                 </div>
@@ -580,7 +648,7 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
             if (tiles.length === 0) return null;
             const anyNote = tiles.some((t) => t.note || transcribing[`${m.id}:${t.i}`]);
             return (
-              <Bubble key={m.id} side={m.by && m.by !== myName ? 'left' : 'right'} name={m.by} time={m.at} wide onDelete={() => removeMessage(m.id)}>
+              <Bubble key={m.id} anchorId={`msg-${m.id}`} side={m.by && m.by !== myName ? 'left' : 'right'} name={m.by} time={m.at} wide onDelete={() => removeMessage(m.id)}>
                 <div className={`grid gap-1.5 ${anyNote ? 'grid-cols-2' : 'grid-cols-3'}`}>
                   {tiles.map((t) => (
                     <div key={t.key} className="min-w-0">
@@ -674,7 +742,7 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
 
           // コメント
           return (
-            <Bubble key={m.id} side={m.by && m.by !== myName ? 'left' : 'right'} name={m.by} time={m.at} onDelete={() => removeMessage(m.id)}>
+            <Bubble key={m.id} anchorId={`msg-${m.id}`} side={m.by && m.by !== myName ? 'left' : 'right'} name={m.by} time={m.at} onDelete={() => removeMessage(m.id)}>
               {editingId === m.id ? (
                 <div className="space-y-2">
                   <textarea
@@ -762,12 +830,13 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
         <div className="flex gap-1.5 overflow-x-auto pb-2" role="group" aria-label="区分">
           {CHAT_SECTIONS.map((s) => {
             const isActive = active?.section === s.key;
+            const hasOverview = s.key === '全景' && messages.some((m) => m.kind === 'section' && m.section === '全景');
             return (
               <button
                 key={s.key}
                 type="button"
                 onClick={() => pressSection(s.key)}
-                title={s.hint}
+                title={hasOverview ? '全景はすでにあります。押すと全景に写真を足せます' : s.hint}
                 className={`flex-shrink-0 rounded-full border px-3.5 py-1.5 text-sm font-bold transition-colors ${
                   isActive ? `${s.color} border-transparent text-white` : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50'
                 }`}
@@ -962,8 +1031,10 @@ function Bubble({
   time,
   wide,
   onDelete,
+  anchorId,
   children,
 }: {
+  anchorId?: string;
   side: 'left' | 'right';
   name?: string;
   time?: string;
@@ -973,7 +1044,7 @@ function Bubble({
 }) {
   const right = side === 'right';
   return (
-    <div className={`flex ${right ? 'justify-end' : 'justify-start'}`}>
+    <div id={anchorId} className={`flex ${right ? 'justify-end' : 'justify-start'}`}>
       <div className={`${wide ? 'w-full max-w-[92%]' : 'max-w-[85%]'}`}>
         {!right && name && <p className="mb-0.5 text-[11px] text-gray-500">{name}</p>}
         <div className={`flex items-end gap-1.5 ${right ? 'flex-row-reverse' : ''}`}>
