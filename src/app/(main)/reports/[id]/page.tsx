@@ -273,9 +273,9 @@ export default function ReportDetailPage() {
                   <Link
                     href={`/reports/${report.id}/edit`}
                     className="text-xs text-gray-500 underline hover:text-murata-primary"
-                    title="宛名・調査日・見積番号・工事日数・担当者など"
+                    title="ページごとの見出し・説明・写真と、表紙・特記事項を直す"
                   >
-                    表紙・特記事項
+                    ページを直す
                   </Link>
                 </>
               ) : report.chapters && report.chapters.length > 0 ? (

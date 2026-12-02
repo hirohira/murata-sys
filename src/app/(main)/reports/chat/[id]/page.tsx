@@ -118,6 +118,8 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
 
   // 新しい投稿が来たら、その投稿の所へスクロールする（途中の区分に足したときはその位置、ふだんは一番下）
   const count = messages.length;
+  // 「ページを直す」で手直しがある報告書を更新するときの確認
+  const [confirmOverwrite, setConfirmOverwrite] = useState(false);
   const focusRef = useRef<string | null>(null);
   const scrollToMessage = (id: string) => {
     setTimeout(() => document.getElementById(`msg-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
@@ -132,7 +134,7 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
     // 入力欄は画面の下に固定しているので、ページの一番下までスクロールする
     const id = setTimeout(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' }), 50);
     return () => clearTimeout(id);
-  }, [count, generating, result, genError]);
+  }, [count, generating, result, genError, confirmOverwrite]);
 
   // 投稿先の区分（区分のラベルを押すと、前の区分にも写真やコメントを足せる）
   const [targetId, setTargetId] = useState<string | null>(null);
@@ -496,9 +498,10 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
   const failedUploads = Object.values(pending).some((p) => p.status.some((s) => s === 'error'));
   const parsed = useMemo(() => parseChat(messages), [messages]);
 
-  const generate = async () => {
+  const generate = async (force = false) => {
     setGenError('');
     setResult(null);
+    setConfirmOverwrite(false);
     if (uploading || Object.keys(transcribing).length > 0) {
       setGenError('写真のアップと解説の文字起こしが終わってから、もう一度押してください。');
       return;
@@ -506,6 +509,19 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
     if (parseChat(messagesRef.current).sections.length === 0) {
       setGenError('区分ボタンを押して、写真かコメントを投稿してください。');
       return;
+    }
+    // 前に作った報告書を「ページを直す」で手直ししていたら、上書きの前に確かめる
+    if (!force && chat?.report_id) {
+      try {
+        const r = await fetch(`/api/reports/${chat.report_id}`);
+        const j = await r.json().catch(() => ({}));
+        if (r.ok && j.data?.meta?.hand_edited_at) {
+          setConfirmOverwrite(true);
+          return;
+        }
+      } catch {
+        /* 確かめられなければそのまま進める */
+      }
     }
     setGenerating(true);
     setGenStep(0);
@@ -567,7 +583,17 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
             {chat.project?.customer_name}　{chat.project?.site_name}
           </h2>
         </div>
-        <SaveBadge state={saveState} onRetry={() => void saveNow()} />
+        <div className="flex flex-shrink-0 flex-col items-end gap-1">
+          <SaveBadge state={saveState} onRetry={() => void saveNow()} />
+          {chat.report_id && (
+            <Link
+              href={`/reports/${chat.report_id}/edit?only=cover&back=/reports/chat/${chat.id}`}
+              className="text-xs font-medium text-murata-primary underline"
+            >
+              表紙・特記事項
+            </Link>
+          )}
+        </div>
       </div>
 
       {chat.report_id && !result && (
@@ -814,6 +840,23 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
                 </li>
               ))}
             </ol>
+          </Bubble>
+        )}
+
+        {confirmOverwrite && (
+          <Bubble side="left" name="報告書アシスタント" wide>
+            <p className="font-bold text-gray-900">「ページを直す」で手直しした内容があります</p>
+            <p className="mt-1 text-gray-600">
+              更新すると、見出し・説明文・写真の並びはチャットの内容で作り直され、手直しした内容は上書きされます（表紙・特記事項は残ります）。
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" onClick={() => void generate(true)} className="btn btn-accent btn-sm">
+                上書きして更新する
+              </button>
+              <button type="button" onClick={() => setConfirmOverwrite(false)} className="btn btn-secondary btn-sm">
+                やめる
+              </button>
+            </div>
           </Bubble>
         )}
 

@@ -153,6 +153,7 @@ export interface ReportMeta {
   staff_name?: string;    // 担当者
   staff_tel?: string;     // 担当者TEL
   chat_id?: string;       // チャットで作った報告書：元のチャット（「チャットで直す」に使う）
+  hand_edited_at?: string; // 「ページを直す」で中身を手で直した日時（チャットで更新するときに確認を出す）
 }
 
 export interface Report {

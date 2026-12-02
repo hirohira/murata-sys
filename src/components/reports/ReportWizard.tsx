@@ -92,6 +92,10 @@ export default function ReportWizard({ initialReport }: { initialReport?: Report
 
   // Wizard state
   const [step, setStep] = useState(isEdit ? 2 : 1);
+  // チャットの「表紙・特記事項」から来たとき：表紙・特記事項（基本情報）だけを直し、保存したらチャットへ戻る
+  const coverOnly = isEdit && searchParams.get('only') === 'cover';
+  const backParam = searchParams.get('back') || '';
+  const backTo = /^\/reports\/chat\/[\w-]+$/.test(backParam) ? backParam : null;
 
   // Step 1: 方式選択
   const [inputPattern, setInputPattern] = useState<InputPattern>(initMeta.input_pattern ?? 'onsite');
@@ -584,6 +588,14 @@ export default function ReportWizard({ initialReport }: { initialReport?: Report
         input_pattern: inputPattern,
         report_style: reportStyle,
         ...(initMeta.chat_id ? { chat_id: initMeta.chat_id } : {}),
+        // 調査報告書様式でページの中身を手で直したら印を付ける（チャットで更新するときに確認を出す）
+        ...(reportStyle === '調査報告書様式'
+          ? coverOnly
+            ? initMeta.hand_edited_at
+              ? { hand_edited_at: initMeta.hand_edited_at }
+              : {}
+            : { hand_edited_at: new Date().toISOString() }
+          : {}),
         survey_date: surveyDate,
         addressee: addressee || undefined,
         construction_name: constructionName || undefined,
@@ -630,6 +642,12 @@ export default function ReportWizard({ initialReport }: { initialReport?: Report
       }
 
       const { data } = await res.json();
+      if (coverOnly) {
+        // 表紙・特記事項はAIを使わないので、ドライブのPowerPointもすぐ作り直す（失敗しても保存は済んでいる）
+        await fetch(`/api/reports/${data.id}/drive`, { method: 'POST' }).catch(() => undefined);
+        router.push(backTo ?? `/reports/${data.id}`);
+        return;
+      }
       router.push(`/reports/${data.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : '保存に失敗しました');
@@ -659,10 +677,16 @@ export default function ReportWizard({ initialReport }: { initialReport?: Report
       </div>
 
       <h2 className="text-lg font-bold text-gray-900 mb-2">
-        {isEdit ? `${reportType}の編集` : `${reportType}作成`}
+        {coverOnly ? '表紙・特記事項の編集' : isEdit ? `${reportType}の編集` : `${reportType}作成`}
       </h2>
+      {coverOnly && (
+        <p className="mb-4 text-sm text-gray-600">
+          宛名・工事名・調査日・見積番号・工事日数・作業時間・担当者を直せます。ページの中身はチャットで直してください。保存するとドライブのPowerPointにも反映し、チャットに戻ります。
+        </p>
+      )}
 
       {/* Stepper */}
+      {!coverOnly && (
       <WizardStepper
         steps={WIZARD_STEPS}
         currentStep={step}
@@ -670,6 +694,7 @@ export default function ReportWizard({ initialReport }: { initialReport?: Report
           if (s < step && (!isEdit || s >= 2)) setStep(s);
         }}
       />
+      )}
 
       {/* Error display */}
       {error && (
@@ -747,6 +772,16 @@ export default function ReportWizard({ initialReport }: { initialReport?: Report
       )}
 
       {/* Navigation buttons */}
+      {coverOnly ? (
+        <div className="flex items-center justify-end gap-3 mt-6 pt-4 border-t border-gray-200">
+          <button type="button" onClick={() => router.push(backTo ?? `/reports/${initialReport!.id}`)} className="btn btn-secondary">
+            キャンセル
+          </button>
+          <button type="button" onClick={() => void handleSave()} disabled={saving} className="btn btn-primary">
+            {saving ? '保存中...' : '保存してチャットに戻る'}
+          </button>
+        </div>
+      ) : (
       <div className="flex items-center justify-between mt-6 pt-4 border-t border-gray-200">
         <div>
           {step > (isEdit ? 2 : 1) && step < 4 && (
@@ -809,6 +844,7 @@ export default function ReportWizard({ initialReport }: { initialReport?: Report
           )}
         </div>
       </div>
+      )}
     </div>
   );
 }
