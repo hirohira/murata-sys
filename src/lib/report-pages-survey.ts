@@ -160,6 +160,23 @@ function captionText(box: Box, lines: string[], align: 'left' | 'center' = 'cent
 }
 
 /** 段（row）ごとのコメント：group の最後の写真がある段に、その group のコメントを出す */
+/** 同じページの中で同じ説明が重なったら1つにする（段をまたいでも、最初に出た所だけ残す） */
+function dedupeLines(lists: string[][]): string[][] {
+  const seen = new Set<string>();
+  return lists.map((list) =>
+    list
+      .flatMap((t) => t.split('\n'))
+      .map((t) => t.trim())
+      .filter((t) => {
+        if (!t) return false;
+        const key = t.replace(/[\s。．.、,]/g, '');
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+  );
+}
+
 function rowCaptions(items: Item[], groups: Group[], rowOf: (i: number) => number, rows: number): string[][] {
   const out: string[][] = Array.from({ length: rows }, () => []);
   groups.forEach((g, gi) => {
@@ -178,7 +195,7 @@ function layoutPhotos(groups: Group[], tail: string): Element[] {
   const items: Item[] = groups.flatMap((g, gi) => g.photos.map((photo) => ({ photo, group: gi })));
   const n = items.length;
   const els: Element[] = [];
-  const allText = [...groups.map((g) => g.caption).filter(Boolean), ...(tail ? [tail] : [])];
+  const allText = dedupeLines([[...groups.map((g) => g.caption).filter(Boolean), ...(tail ? [tail] : [])]])[0];
   const sameGroup = (a: number, b: number) => items[a] && items[b] && items[a].group === items[b].group;
 
   // 一列に並べるときの矢印
@@ -241,17 +258,17 @@ function layoutPhotos(groups: Group[], tail: string): Element[] {
   const h = 2.25;
   const gap = wide ? 0.55 : 0.35;
   const ys = [0.85, 3.8];
-  const caps = rowCaptions(items, groups, (i) => (i < firstRow ? 0 : 1), 2);
-  if (tail) caps[1].push(tail);
+  const rawCaps = rowCaptions(items, groups, (i) => (i < firstRow ? 0 : 1), 2);
+  if (tail) rawCaps[1].push(tail);
+  const caps = dedupeLines(rawCaps);
   rows.forEach((row, r) => {
     const boxes = rowBoxes(row.length, ys[r], w, h, gap);
     row.forEach((it, i) => els.push(photoEl(it.photo, boxes[i])));
     rowArrows(boxes, r === 0 ? 0 : firstRow);
   });
-  // 上の段にコメントがあれば、その下に入れて赤線で区切る（実物の6枚ページと同じ）
+  // 上の段にコメントがあれば、その段の下に入れる（赤線は見出しに1本だけなので、段の間には引かない）
   if (caps[0].length) {
-    els.push(...captionText({ x: 0.6, y: 3.15, w: W - 1.2, h: 0.5 }, caps[0]));
-    els.push({ kind: 'line', box: { x: L, y: 3.7, w: CW, h: 0 }, color: RED, widthPt: 2.25 });
+    els.push(...captionText({ x: 0.6, y: 3.15, w: W - 1.2, h: 0.55 }, caps[0]));
   }
   els.push(...captionText({ x: 0.6, y: 6.1, w: W - 1.2, h: 0.62 }, caps[1]));
   return els;
@@ -297,7 +314,7 @@ const HALF_CAPTION: Box = { x: 0.6, y: 2.97, w: W - 1.2, h: 0.48 };
 const HALF_CAPTION_SIZES = [12, 11];
 
 function chapterTexts(groups: Group[], tail: string): string[] {
-  return [...groups.map((g) => g.caption).filter(Boolean), ...(tail ? [tail] : [])];
+  return dedupeLines([[...groups.map((g) => g.caption).filter(Boolean), ...(tail ? [tail] : [])]])[0];
 }
 
 /** 写真がちょうど3枚で、コメントが2行に収まる章は半ページにできる */
