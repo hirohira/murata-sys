@@ -152,6 +152,7 @@ export interface ReportMeta {
   work_hours?: string;    // 作業時間（例: 8：30～17：00）
   staff_name?: string;    // 担当者
   staff_tel?: string;     // 担当者TEL
+  chat_id?: string;       // チャットで作った報告書：元のチャット（「チャットで直す」に使う）
 }
 
 export interface Report {

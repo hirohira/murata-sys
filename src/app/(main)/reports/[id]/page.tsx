@@ -32,6 +32,21 @@ export default function ReportDetailPage() {
   const [findings, setFindings] = useState<ReportFinding[]>([]);
   const [recommendation, setRecommendation] = useState('');
 
+  // チャットで作った報告書なら、元のチャット（チャットで直す）
+  const [chatId, setChatId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!report) return;
+    if (report.meta?.chat_id) {
+      setChatId(report.meta.chat_id);
+      return;
+    }
+    if (report.meta?.report_style !== '調査報告書様式') return;
+    fetch(`/api/report-chats?reportId=${report.id}`)
+      .then((r) => r.json())
+      .then((j) => setChatId(j.data?.[0]?.id ?? null))
+      .catch(() => setChatId(null));
+  }, [report]);
+
   useEffect(() => {
     const fetchReport = async () => {
       try {
@@ -249,7 +264,21 @@ export default function ReportDetailPage() {
         <div className="flex items-center gap-2 flex-shrink-0">
           {!editing ? (
             <>
-              {report.chapters && report.chapters.length > 0 ? (
+              {chatId ? (
+                <>
+                  {/* チャットで作った報告書は、元のチャットで直して「報告書を更新」 */}
+                  <Link href={`/reports/chat/${chatId}`} className="btn btn-primary btn-sm">
+                    チャットで直す
+                  </Link>
+                  <Link
+                    href={`/reports/${report.id}/edit`}
+                    className="text-xs text-gray-500 underline hover:text-murata-primary"
+                    title="宛名・調査日・見積番号・工事日数・担当者など"
+                  >
+                    表紙・特記事項
+                  </Link>
+                </>
+              ) : report.chapters && report.chapters.length > 0 ? (
                 <Link href={`/reports/${report.id}/edit`} className="btn btn-secondary btn-sm">
                   編集
                 </Link>

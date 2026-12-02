@@ -10,7 +10,9 @@ export async function GET(req: Request) {
   const me = await getCurrentUser();
   const denied = permissionError(me);
   if (denied) return denied;
-  const projectId = new URL(req.url).searchParams.get('projectId');
+  const params = new URL(req.url).searchParams;
+  const projectId = params.get('projectId');
+  const reportId = params.get('reportId');
   const supabase = createServerSupabaseClient();
   let q = supabase
     .from('report_chats')
@@ -18,6 +20,7 @@ export async function GET(req: Request) {
     .order('updated_at', { ascending: false })
     .limit(30);
   if (projectId) q = q.eq('project_id', projectId);
+  if (reportId) q = q.eq('report_id', reportId);
   const { data, error } = await q;
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   // 一覧では投稿の中身は送らず、件数だけ

@@ -3,7 +3,7 @@ import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { getCurrentUser, permissionError } from '@/lib/current-user';
 import { parseChat, sanitizeMessages } from '@/lib/report-chat';
 import { buildChatChapters, planChatReport } from '@/lib/report-chat-generate';
-import type { Project, ReportType } from '@/types';
+import type { Project, ReportMeta, ReportType } from '@/types';
 
 export const maxDuration = 60;
 
@@ -37,38 +37,76 @@ export async function POST(_req: Request, { params }: { params: { id: string } }
   const firstAt = messages[0]?.at ? new Date(messages[0].at) : new Date();
   const surveyDate = new Date(firstAt.getTime() + 9 * 3600 * 1000).toISOString().slice(0, 10);
 
-  const { data: report, error } = await supabase
-    .from('reports')
-    .insert({
-      project_id: p.id,
-      report_type: reportType,
-      title: `${plan.construction_name} ${reportType}`,
-      summary:
-        chapters
-          .filter((c) => c.description)
-          .map((c) => `【${c.title}】${c.description}`)
-          .join('\n\n')
-          .slice(0, 4000) || null,
-      findings: [],
-      chapters,
-      meta: {
-        input_pattern: 'onsite',
-        report_style: '調査報告書様式',
-        survey_date: surveyDate,
-        addressee: `${p.customer_name}　様`,
-        construction_name: plan.construction_name,
-        staff_name: me!.profile.name,
-      },
-      generated_by_ai: ai,
-      status: '下書き',
-      created_by: me!.id,
-    })
-    .select('id')
-    .single();
-  if (error || !report) {
-    return NextResponse.json({ error: error?.message || '報告書を保存できませんでした' }, { status: 500 });
+  const summary =
+    chapters
+      .filter((c) => c.description)
+      .map((c) => `【${c.title}】${c.description}`)
+      .join('\n\n')
+      .slice(0, 4000) || null;
+  const generatedMeta: ReportMeta = {
+    input_pattern: 'onsite',
+    report_style: '調査報告書様式',
+    survey_date: surveyDate,
+    addressee: `${p.customer_name}　様`,
+    construction_name: plan.construction_name,
+    staff_name: me!.profile.name,
+    chat_id: chat.id,
+  };
+
+  // このチャットから作った報告書がまだあれば、新しく作らずにその報告書を置き換える（チャットで直す）
+  type Existing = { id: string; meta: ReportMeta | null; status: string };
+  const existing: Existing | null = chat.report_id
+    ? (((await supabase.from('reports').select('id, meta, status').eq('id', chat.report_id).maybeSingle()).data as Existing | null) ?? null)
+    : null;
+
+  let reportId: string;
+  if (existing) {
+    const old = existing.meta ?? {};
+    // 表紙・特記事項で手入力した項目（宛名・調査日・見積番号など）は残す
+    const keep = Object.fromEntries(
+      (['addressee', 'survey_date', 'estimate_no', 'work_days', 'work_hours', 'staff_name', 'staff_tel', 'purpose'] as const)
+        .filter((k) => typeof old[k] === 'string' && (old[k] as string).trim() !== '')
+        .map((k) => [k, old[k]])
+    );
+    const { error } = await supabase
+      .from('reports')
+      .update({
+        title: `${plan.construction_name} ${reportType}`,
+        summary,
+        chapters,
+        meta: { ...generatedMeta, ...keep },
+        generated_by_ai: ai,
+        // 中身が変わったので、確認・承認はやり直し
+        status: '下書き',
+      })
+      .eq('id', existing.id);
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+    reportId = existing.id;
+  } else {
+    const { data: report, error } = await supabase
+      .from('reports')
+      .insert({
+        project_id: p.id,
+        report_type: reportType,
+        title: `${plan.construction_name} ${reportType}`,
+        summary,
+        findings: [],
+        chapters,
+        meta: generatedMeta,
+        generated_by_ai: ai,
+        status: '下書き',
+        created_by: me!.id,
+      })
+      .select('id')
+      .single();
+    if (error || !report) {
+      return NextResponse.json({ error: error?.message || '報告書を保存できませんでした' }, { status: 500 });
+    }
+    reportId = report.id;
+    await supabase.from('report_chats').update({ report_id: reportId }).eq('id', chat.id);
   }
-  await supabase.from('report_chats').update({ report_id: report.id }).eq('id', chat.id);
+  const report = { id: reportId };
+  const updated = !!existing;
 
   return NextResponse.json(
     {
@@ -78,8 +116,10 @@ export async function POST(_req: Request, { params }: { params: { id: string } }
         photos: parsed.photoCount,
         ai,
         aiError: aiError ?? null,
+        updated,
+        statusReset: updated && existing!.status !== '下書き',
       },
     },
-    { status: 201 }
+    { status: updated ? 200 : 201 }
   );
 }

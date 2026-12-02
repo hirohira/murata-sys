@@ -42,6 +42,8 @@ interface Result {
   aiError: string | null;
   drive: { url: string; name: string } | null;
   driveError: string | null;
+  updated: boolean; // 前に作った報告書を置き換えた
+  statusReset: boolean; // 確認中・承認済みだったので下書きに戻した
 }
 
 const GEN_STEPS = ['投稿を読み取り、AIが見出しと説明文を整えています', 'PowerPointを作ってドライブに保存しています'];
@@ -449,7 +451,7 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
       const res = await fetch(`/api/report-chats/${params.id}/generate`, { method: 'POST' });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || `報告書を作れませんでした（${res.status}）`);
-      const made = json.data as { id: string; ai: boolean; aiError: string | null };
+      const made = json.data as { id: string; ai: boolean; aiError: string | null; updated?: boolean; statusReset?: boolean };
       setGenStep(1);
       let drive: Result['drive'] = null;
       let driveError: string | null = null;
@@ -461,7 +463,7 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
       } catch (e) {
         driveError = e instanceof Error ? e.message : 'ドライブに保存できませんでした';
       }
-      setResult({ id: made.id, ai: made.ai, aiError: made.aiError, drive, driveError });
+      setResult({ id: made.id, ai: made.ai, aiError: made.aiError, drive, driveError, updated: !!made.updated, statusReset: !!made.statusReset });
       setChat((c) => (c ? { ...c, report_id: made.id } : c));
     } catch (e) {
       setGenError(e instanceof Error ? e.message : '報告書を作れませんでした');
@@ -507,9 +509,11 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
 
       {chat.report_id && !result && (
         <div className="mb-3 flex items-center justify-between gap-3 rounded-lg bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800">
-          <span>この投稿から作った報告書があります。投稿を足して作り直すこともできます。</span>
+          <span>
+            このチャットで報告書を直せます。投稿を直したり足したりして「報告書を更新」を押すと、同じ報告書が新しい内容に置き換わります（ドライブのPowerPointも保存し直します）。
+          </span>
           <Link href={`/reports/${chat.report_id}`} className="flex-shrink-0 font-medium underline">
-            開く
+            報告書を見る
           </Link>
         </div>
       )}
@@ -728,11 +732,12 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
 
         {result && (
           <Bubble side="left" name="報告書アシスタント" wide>
-            <p className="font-bold text-gray-900">報告書ができました</p>
+            <p className="font-bold text-gray-900">{result.updated ? '報告書を更新しました' : '報告書ができました'}</p>
             <p className="mt-1 text-gray-600">
               {parsed.sections.length}区分・写真{parsed.photoCount}枚を、投稿の順番どおりに並べました。
               {!result.ai && ' （AIが使えなかったため、コメントをそのまま説明文にしています）'}
             </p>
+            {result.statusReset && <p className="mt-1 text-amber-700">内容が変わったので、報告書は「下書き」に戻しました。確認依頼を出し直してください。</p>}
             {result.driveError && <p className="mt-1 text-amber-700">ドライブへの保存：{result.driveError}</p>}
             <div className="mt-3 flex flex-wrap gap-2">
               {result.drive && (
@@ -744,7 +749,7 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
                 PowerPointをダウンロード
               </a>
               <Link href={`/reports/${result.id}`} className="btn btn-secondary btn-sm">
-                確認・手直し
+                報告書を見る
               </Link>
             </div>
           </Bubble>
@@ -848,7 +853,9 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
               ? '写真をアップしています…'
               : Object.keys(transcribing).length > 0
                 ? '解説を文字にしています…'
-                : 'これで報告書を作成'}
+                : chat.report_id
+                  ? '報告書を更新'
+                  : 'これで報告書を作成'}
         </button>
         {failedUploads && <p className="mt-1 text-xs text-red-600">アップできなかった写真があります。赤い写真を押すと再送します。</p>}
         {notice && <p className="mt-1 text-xs text-gray-600">{notice}</p>}

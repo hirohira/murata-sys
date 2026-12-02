@@ -583,6 +583,7 @@ export default function ReportWizard({ initialReport }: { initialReport?: Report
       const meta: ReportMeta = {
         input_pattern: inputPattern,
         report_style: reportStyle,
+        ...(initMeta.chat_id ? { chat_id: initMeta.chat_id } : {}),
         survey_date: surveyDate,
         addressee: addressee || undefined,
         construction_name: constructionName || undefined,
