@@ -379,30 +379,30 @@ export function buildSurveyPages(
   const project = opts.project ?? report.project ?? null;
   const chapters = (report.chapters || []) as ReportChapter[];
   const isSurvey = report.report_type === '調査報告書';
-  const bodies: { title?: string; els: Element[] }[] = [];
+  const bodies: { title?: string; els: Element[]; ids?: string[]; kind?: Page['kind'] }[] = [];
 
-  bodies.push({ els: coverPage(report, project) });
+  bodies.push({ els: coverPage(report, project), kind: 'cover' });
 
   const overview = chapters.find((c) => c.key === 'overview');
   const closing = chapters.find((c) => c.key === 'closing');
   const overviewPhoto = overview?.photos?.[0];
   if (overview && hasChapterContent(overview)) {
-    bodies.push({ els: photoWithLine(overviewPhoto, overview.description?.trim() || SURVEY_INTRO_DEFAULT) });
+    bodies.push({ els: photoWithLine(overviewPhoto, overview.description?.trim() || SURVEY_INTRO_DEFAULT), ids: [overview.id] });
     // 全景が2枚以上あるときは、残りを通常の写真ページに
     if ((overview.photos?.length ?? 0) > 1) {
       const rest = { ...overview, photos: overview.photos.slice(1), description: '' };
       for (const g of paginate(chapterGroups(rest))) {
-        bodies.push({ title: stripChapterNumber(overview.title || '全景'), els: layoutPhotos(g, '') });
+        bodies.push({ title: stripChapterNumber(overview.title || '全景'), els: layoutPhotos(g, ''), ids: [overview.id] });
       }
     }
   }
 
   // 半ページにできる章が続いたら、2章を1ページにまとめる
-  let pendingHalf: { title: string; groups: Group[]; tail: string } | null = null;
+  let pendingHalf: { id: string; title: string; groups: Group[]; tail: string } | null = null;
   const flushHalf = () => {
     if (!pendingHalf) return;
     // 相手がいなければ通常の1ページ
-    bodies.push({ title: pendingHalf.title, els: layoutPhotos(pendingHalf.groups, pendingHalf.tail) });
+    bodies.push({ title: pendingHalf.title, els: layoutPhotos(pendingHalf.groups, pendingHalf.tail), ids: [pendingHalf.id] });
     pendingHalf = null;
   };
   for (const ch of chapters) {
@@ -413,10 +413,13 @@ export function buildSurveyPages(
     const groups = chapterGroups(ch);
     if (fitsHalf(groups, tail)) {
       if (pendingHalf) {
-        bodies.push({ els: [...halfElements(pendingHalf.title, pendingHalf.groups, pendingHalf.tail, 0), ...halfElements(title, groups, tail, HALF_OFFSET)] });
+        bodies.push({
+          els: [...halfElements(pendingHalf.title, pendingHalf.groups, pendingHalf.tail, 0), ...halfElements(title, groups, tail, HALF_OFFSET)],
+          ids: [pendingHalf.id, ch.id],
+        });
         pendingHalf = null;
       } else {
-        pendingHalf = { title, groups, tail };
+        pendingHalf = { id: ch.id, title, groups, tail };
       }
       continue;
     }
@@ -424,7 +427,7 @@ export function buildSurveyPages(
     const pages = paginate(groups);
     pages.forEach((g, i) => {
       const last = i === pages.length - 1;
-      bodies.push({ title, els: layoutPhotos(g, last ? tail : '') });
+      bodies.push({ title, els: layoutPhotos(g, last ? tail : ''), ids: [ch.id] });
     });
   }
   flushHalf();
@@ -432,14 +435,15 @@ export function buildSurveyPages(
   if (overviewPhoto || closing) {
     bodies.push({
       els: photoWithLine(closing?.photos?.[0] ?? overviewPhoto, closing?.description?.trim() || SURVEY_CLOSING_DEFAULT),
+      ids: closing ? [closing.id] : undefined,
     });
   }
 
   const dx = (W - 10) / 2;
   if (isSurvey) {
-    bodies.push({ els: shift(schedulePage(report, chapters.find((c) => c.key === 'schedule'), opts.worker ?? null), dx) });
+    bodies.push({ els: shift(schedulePage(report, chapters.find((c) => c.key === 'schedule'), opts.worker ?? null), dx), kind: 'schedule' });
   }
-  bodies.push({ els: shift(companyPage(), dx) });
+  bodies.push({ els: shift(companyPage(), dx), kind: 'company' });
 
-  return bodies.map((b, i) => ({ elements: [...chrome(i + 1, b.title), ...b.els] }));
+  return bodies.map((b, i) => ({ elements: [...chrome(i + 1, b.title), ...b.els], chapterIds: b.ids, kind: b.kind }));
 }

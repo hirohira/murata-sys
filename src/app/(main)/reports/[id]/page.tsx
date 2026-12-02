@@ -264,6 +264,11 @@ export default function ReportDetailPage() {
         <div className="flex items-center gap-2 flex-shrink-0">
           {!editing ? (
             <>
+              {report.chapters && report.chapters.length > 0 && (
+                <Link href={`/reports/${report.id}/revise`} className="btn btn-accent btn-sm">
+                  話して直す
+                </Link>
+              )}
               {chatId ? (
                 <>
                   {/* チャットで作った報告書は、元のチャットで直して「報告書を更新」 */}

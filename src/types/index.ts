@@ -154,6 +154,8 @@ export interface ReportMeta {
   staff_tel?: string;     // 担当者TEL
   chat_id?: string;       // チャットで作った報告書：元のチャット（「チャットで直す」に使う）
   hand_edited_at?: string; // 「ページを直す」で中身を手で直した日時（チャットで更新するときに確認を出す）
+  /** 手直しチャットで反映する前の状態（1つ前に戻す用） */
+  revise_undo?: { title: string; chapters: ReportChapter[]; meta: ReportMeta; at: string };
 }
 
 export interface Report {

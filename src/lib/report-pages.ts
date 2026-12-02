@@ -76,6 +76,10 @@ export type Element =
 
 export interface Page {
   elements: Element[];
+  /** このページに載っている章（手直しチャットで「○ページ」を章に結び付けるため） */
+  chapterIds?: string[];
+  /** 表紙・特記事項のページ */
+  kind?: 'cover' | 'schedule' | 'company';
 }
 
 /** ページの大きさ（インチ） */
@@ -282,6 +286,7 @@ function overviewPage(chapter: ReportChapter): Element[] {
 
 // 写真ページの1項目（半ページ or 1ページ）
 interface Block {
+  chapterId: string;
   title: string;
   photos: ChapterPhoto[];
   description: string;
@@ -380,7 +385,7 @@ function chapterBlocks(chapter: ReportChapter): Block[] {
     const last = i === chunks.length - 1;
     const desc = last ? description : '';
     const full = last && desc.trim().length > 0 && !fitsHalf(desc);
-    return { title: i === 0 ? title : `${title}（続き）`, photos: chunk, description: desc, full };
+    return { chapterId: chapter.id, title: i === 0 ? title : `${title}（続き）`, photos: chunk, description: desc, full };
   });
 }
 
@@ -482,16 +487,16 @@ export function buildReportPages(
   const project = opts.project ?? report.project ?? null;
   const chapters = (report.chapters || []) as ReportChapter[];
   const isSurvey = report.report_type === '調査報告書';
-  const bodies: Element[][] = [];
+  const bodies: { els: Element[]; ids?: string[]; kind?: Page['kind'] }[] = [];
 
-  bodies.push(coverPage(report, project));
+  bodies.push({ els: coverPage(report, project), kind: 'cover' });
 
   const blocks: Block[] = [];
   for (const ch of chapters) {
     if (ch.key === 'cover' || ch.key === 'schedule' || ch.key === 'company') continue;
     if (!hasChapterContent(ch)) continue;
     if (ch.key === 'overview' && ch.photos.length <= 1) {
-      bodies.push(overviewPage(ch));
+      bodies.push({ els: overviewPage(ch), ids: [ch.id] });
       continue;
     }
     blocks.push(...chapterBlocks(ch));
@@ -501,16 +506,17 @@ export function buildReportPages(
   let pending: Block | null = null;
   const flush = () => {
     if (pending) {
-      bodies.push(halfBlockElements(pending, 0));
+      bodies.push({ els: halfBlockElements(pending, 0), ids: [pending.chapterId] });
       pending = null;
     }
   };
   for (const b of blocks) {
     if (b.full) {
       flush();
-      bodies.push(fullBlockElements(b));
+      bodies.push({ els: fullBlockElements(b), ids: [b.chapterId] });
     } else if (pending) {
-      bodies.push([...halfBlockElements(pending, 0), ...halfBlockElements(b, HALF_OFFSET)]);
+      const prev: Block = pending;
+      bodies.push({ els: [...halfBlockElements(prev, 0), ...halfBlockElements(b, HALF_OFFSET)], ids: [prev.chapterId, b.chapterId] });
       pending = null;
     } else {
       pending = b;
@@ -520,9 +526,13 @@ export function buildReportPages(
 
   // 最後の2ページ（調査報告書は「工事日数・特記事項」と「会社案内」を常に出力）
   if (isSurvey) {
-    bodies.push(schedulePage(report, chapters.find((c) => c.key === 'schedule'), opts.worker ?? null));
+    bodies.push({ els: schedulePage(report, chapters.find((c) => c.key === 'schedule'), opts.worker ?? null), kind: 'schedule' });
   }
-  bodies.push(companyPage());
+  bodies.push({ els: companyPage(), kind: 'company' });
 
-  return bodies.map((elements, i) => ({ elements: [...chrome(i + 1), ...elements] }));
+  return bodies.map((b, i) => ({
+    elements: [...chrome(i + 1), ...b.els],
+    chapterIds: b.ids ? Array.from(new Set(b.ids)) : undefined,
+    kind: b.kind,
+  }));
 }
