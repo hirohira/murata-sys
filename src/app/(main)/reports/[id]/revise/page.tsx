@@ -258,9 +258,9 @@ export default function ReviseReportPage() {
                                   {ed.page}ページ{ed.section ? `｜${ed.section}` : ''}｜{ed.label}
                                 </span>
                                 <span className="mt-1 block whitespace-pre-wrap rounded bg-red-50 px-2 py-1 text-[13px] text-red-800 line-through decoration-red-400">
-                                  {ed.before || '（空）'}
+                                  {ed.before || '（未入力）'}
                                 </span>
-                                <span className="mt-1 block whitespace-pre-wrap rounded bg-emerald-50 px-2 py-1 text-[13px] text-emerald-900">{ed.after || '（空）'}</span>
+                                <span className="mt-1 block whitespace-pre-wrap rounded bg-emerald-50 px-2 py-1 text-[13px] text-emerald-900">{ed.after || '（未入力）'}</span>
                               </span>
                             </label>
                           </li>

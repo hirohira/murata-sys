@@ -59,6 +59,7 @@ export function editableItems(report: Report): EditableItem[] {
 
   const items: EditableItem[] = [];
   const meta = report.meta ?? {};
+  const survey = meta.report_style === '調査報告書様式';
   for (const f of META_FIELDS) {
     if (f.where === 'schedule' && !schedulePage) continue;
     items.push({
@@ -82,10 +83,28 @@ export function editableItems(report: Report): EditableItem[] {
     const section = stripChapterNumber(ch.title || '');
     const special = ch.key === 'overview' ? 'はじめのページ' : ch.key === 'closing' ? 'おわりのページ' : '';
     if (!special) items.push({ id: `t:${ch.id}`, page, label: '見出し', section, value: section });
-    items.push({ id: `d:${ch.id}`, page, label: special ? `${special}の一文` : '説明文', section: special || section, value: ch.description || '' });
+    const where = special || section;
+    const captioned = (ch.photos || []).filter((ph) => (ph.caption || '').trim());
+    const desc = (ch.description || '').trim();
+    if (survey && !special && captioned.length > 0) {
+      // 調査報告書様式：写真の下に出る文（写真の組の説明＋章の説明）を、使う人の見方どおり「説明文」として1つに扱う
+      // 段が複数あるときは段ごと。章の説明は最後の段の文に続けて出るので、最後の段にまとめる
+      captioned.forEach((ph, k) => {
+        const last = k === captioned.length - 1;
+        items.push({
+          id: last ? `cd:${ch.id}:${ph.id}` : `c:${ch.id}:${ph.id}`,
+          page,
+          label: captioned.length > 1 ? `説明文（${k + 1}つ目）` : '説明文',
+          section: where,
+          value: last && desc ? `${ph.caption.trim()}\n${desc}` : ph.caption.trim(),
+        });
+      });
+      continue;
+    }
+    items.push({ id: `d:${ch.id}`, page, label: special ? `${special}の一文` : '説明文', section: where, value: ch.description || '' });
     (ch.photos || []).forEach((ph, i) => {
       if (!(ph.caption || '').trim()) return;
-      items.push({ id: `c:${ch.id}:${ph.id}`, page, label: `写真の説明（${i + 1}枚目）`, section: special || section, value: ph.caption });
+      items.push({ id: `c:${ch.id}:${ph.id}`, page, label: `写真の説明（${i + 1}枚目）`, section: where, value: ph.caption });
     });
   }
   return items;
@@ -96,6 +115,8 @@ const SYSTEM = `あなたは屋根・外壁・防水工事会社（株式会社M
 
 ルール
 - 指示された所だけを直す。それ以外の文は1文字も変えない
+- 「説明文」はページの写真の下に出る文。説明を足す・充実させるときは、今の説明文を残したまま、その欄の全文として書き直す
+- 返事では「（空）」「欄」などの内部の言い方をせず、ページの見た目どおりに説明する
 - 「○ページ」はページ番号、「原因①」などは見出しで場所を探す
 - 「誤字を直して」なら誤字・脱字・変換ミスだけを直し、言い回しは変えない
 - 直した後の文は、その欄の全文を書く（変える部分だけではない）
@@ -184,10 +205,12 @@ export function applyEdits(
     if (!ch) continue;
     if (kind === 't') ch.title = after;
     else if (kind === 'd') ch.description = after;
-    else if (kind === 'c') {
+    else if (kind === 'c' || kind === 'cd') {
       const ph = ch.photos.find((p) => p.id === b);
       if (!ph) continue;
       ph.caption = after;
+      // 最後の段の「説明文」は章の説明も含めた全文なので、章の説明欄は空にする（重ねて出さない）
+      if (kind === 'cd') ch.description = '';
     } else continue;
     changed++;
     contentChanged = true;
