@@ -215,6 +215,7 @@ export function buildChatChapters(parsed: ParsedChat, plan: ChatPlan, reportType
           path: ph.path,
           // 組の説明は組の最後の写真に付ける（報告書ではその段の下に出る）
           caption: i === photos.length - 1 ? caption : '',
+          ...(ph.marks?.length ? { marks: ph.marks } : {}),
           sort_order: out.length,
           group: groupNo,
         });

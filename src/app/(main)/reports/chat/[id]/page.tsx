@@ -5,6 +5,9 @@ import Link from 'next/link';
 import VoiceRecorder from '@/components/VoiceRecorder';
 import ProjectPhotoPicker from '@/components/reports/ProjectPhotoPicker';
 import VoiceCamera, { type VoiceShot } from '@/components/reports/VoiceCamera';
+import MarkedImage from '@/components/reports/MarkedImage';
+import PhotoMarkEditor from '@/components/reports/PhotoMarkEditor';
+import type { PhotoMark } from '@/lib/photo-marks';
 import { transcribeBlob } from '@/lib/audio-recording';
 import { SURVEY_CLOSING_DEFAULT } from '@/lib/report-pages-survey';
 import { resizeForUpload } from '@/lib/compress-photo';
@@ -86,6 +89,7 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
   // 文字にできなかった写真（`${投稿id}:${番号}` → 理由）と、やり直し用の音声
   const [noteErrors, setNoteErrors] = useState<Record<string, string>>({});
   const voiceBlobsRef = useRef<Record<string, Blob[]>>({});
+  const [markEdit, setMarkEdit] = useState<{ msgId: string; path: string; src: string; marks: PhotoMark[] } | null>(null);
   const [noteEdit, setNoteEdit] = useState<{ msgId: string; idx: number; text: string } | null>(null);
   const pendingRef = useRef<Record<string, PendingUpload>>({});
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -760,8 +764,12 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
                   {tiles.map((t) => (
                     <div key={t.key} className="min-w-0">
                     <div className="relative aspect-[4/3] overflow-hidden rounded-md bg-gray-200">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={t.src} alt={`${t.i + 1}枚目`} className={`h-full w-full object-cover ${t.status === 'uploading' ? 'opacity-50' : ''}`} />
+                      <MarkedImage
+                        src={t.src}
+                        alt={`${t.i + 1}枚目`}
+                        marks={t.path ? m.photos.find((ph) => ph.path === t.path)?.marks : undefined}
+                        imgClassName={t.status === 'uploading' ? 'opacity-50' : ''}
+                      />
                       <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 text-[11px] font-bold text-white tabular-nums">{t.i + 1}</span>
                       {t.status === 'uploading' && (
                         <span className="absolute inset-0 flex items-center justify-center text-[11px] font-medium text-gray-800">アップ中…</span>
@@ -785,6 +793,19 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
                           className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/55 text-sm text-white hover:bg-red-600"
                         >
                           ×
+                        </button>
+                      )}
+                      {t.status === 'done' && t.path && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMarkEdit({ msgId: m.id, path: t.path!, src: t.src, marks: m.photos.find((ph) => ph.path === t.path)?.marks ?? [] })
+                          }
+                          className="absolute bottom-1 right-1 flex h-7 w-7 touch-manipulation items-center justify-center rounded-full bg-black/60 text-sm text-white hover:bg-red-600"
+                          aria-label={`${t.i + 1}枚目に書き込む`}
+                          title="丸・矢印・線で囲うを書き込む"
+                        >
+                          ✎
                         </button>
                       )}
                     </div>
@@ -842,7 +863,9 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
                     </div>
                   </div>
                 )}
-                {tiles.length > 1 && <p className="mt-1 text-[11px] text-gray-500">1 → {tiles.length} の順に並べます</p>}
+                <p className="mt-1 text-[11px] text-gray-500">
+                  {tiles.length > 1 ? `1 → ${tiles.length} の順に並べます。` : ''}✎で丸・矢印・囲み線を書き込めます
+                </p>
               </Bubble>
             );
           }
@@ -1067,6 +1090,25 @@ export default function ChatReportPage({ params }: { params: { id: string } }) {
           sectionLabel={active ? sectionLabel(active, messages) : '現状'}
           onFinish={addVoiceShots}
           onClose={() => setVoiceCamOpen(false)}
+        />
+      )}
+
+      {markEdit && (
+        <PhotoMarkEditor
+          src={markEdit.src}
+          initial={markEdit.marks}
+          onClose={() => setMarkEdit(null)}
+          onSave={(marks) => {
+            const { msgId, path } = markEdit;
+            mutate((prev) =>
+              prev.map((x) =>
+                x.id === msgId && x.kind === 'photos'
+                  ? { ...x, photos: x.photos.map((ph) => (ph.path === path ? { ...ph, marks: marks.length ? marks : undefined } : ph)) }
+                  : x
+              )
+            );
+            setMarkEdit(null);
+          }}
         />
       )}
 

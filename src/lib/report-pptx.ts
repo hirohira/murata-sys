@@ -4,6 +4,7 @@ import type { Report } from '@/types';
 import type { Element } from '@/lib/report-pages';
 import { buildPages } from '@/lib/report-layout';
 import { REPORT_ASSET_DATA } from '@/lib/report-assets';
+import { MARK_HEX, coverMapper, type PhotoMark } from '@/lib/photo-marks';
 
 const FONT_BODY = 'メイリオ';
 const FONT_ROUNDED = 'HG丸ｺﾞｼｯｸM-PRO';
@@ -102,6 +103,8 @@ async function drawElement(
           h: img.height * scale,
           sizing: { type: 'cover', w: el.box.w, h: el.box.h },
         });
+        // 書き込み（丸・矢印・線で囲う）を本物の図形として重ねる（PowerPoint でも動かせる）
+        if (el.photo.marks?.length) drawMarks(pptx, slide, el.photo.marks, el.box, img.width, img.height);
       } else {
         slide.addShape(pptx.ShapeType.rect, { ...el.box, fill: { color: 'EEEEEE' }, line: { color: 'DDDDDD' } });
       }
@@ -147,6 +150,64 @@ async function drawElement(
         margin: 0,
       });
       return;
+    }
+  }
+}
+
+/** 線を引く（向きは反転フラグで表す）。arrow=true で先端に矢じり */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function addLine(pptx: any, slide: any, a: { x: number; y: number }, b: { x: number; y: number }, color: string, widthPt: number, arrow = false) {
+  slide.addShape(pptx.ShapeType.line, {
+    x: Math.min(a.x, b.x),
+    y: Math.min(a.y, b.y),
+    w: Math.max(Math.abs(b.x - a.x), 0.001),
+    h: Math.max(Math.abs(b.y - a.y), 0.001),
+    flipH: b.x < a.x,
+    flipV: b.y < a.y,
+    line: { color, width: widthPt, ...(arrow ? { endArrowType: 'triangle' } : {}) },
+  });
+}
+
+/** 写真の枠からはみ出さないようにする */
+function clampTo(box: { x: number; y: number; w: number; h: number }, p: { x: number; y: number }) {
+  return { x: Math.min(box.x + box.w, Math.max(box.x, p.x)), y: Math.min(box.y + box.h, Math.max(box.y, p.y)) };
+}
+
+function drawMarks(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  pptx: any,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  slide: any,
+  marks: PhotoMark[],
+  box: { x: number; y: number; w: number; h: number },
+  imgW: number,
+  imgH: number
+) {
+  const map = coverMapper(box, imgW, imgH);
+  const widthPt = Math.max(1.5, Math.min(3, box.w * 0.6)); // 写真の大きさに応じた線の太さ
+  for (const m of marks) {
+    const color = MARK_HEX[m.c];
+    if (m.t === 'ellipse') {
+      const a = clampTo(box, map.pt(m.x, m.y));
+      const b = clampTo(box, map.pt(m.x + m.w, m.y + m.h));
+      if (b.x - a.x < 0.02 || b.y - a.y < 0.02) continue;
+      slide.addShape(pptx.ShapeType.ellipse, {
+        x: a.x,
+        y: a.y,
+        w: b.x - a.x,
+        h: b.y - a.y,
+        fill: { color: 'FFFFFF', transparency: 100 },
+        line: { color, width: widthPt },
+      });
+    } else if (m.t === 'arrow') {
+      addLine(pptx, slide, clampTo(box, map.pt(m.x1, m.y1)), clampTo(box, map.pt(m.x2, m.y2)), color, widthPt, true);
+    } else {
+      const pts = m.pts.map(([x, y]) => clampTo(box, map.pt(x, y)));
+      for (let i = 0; i < pts.length; i++) {
+        const next = pts[(i + 1) % pts.length];
+        if (i === pts.length - 1 && pts.length < 3) break; // 2点だけなら閉じない
+        addLine(pptx, slide, pts[i], next, color, widthPt);
+      }
     }
   }
 }

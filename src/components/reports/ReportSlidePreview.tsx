@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import type { Report } from '@/types';
 import { ASSET_PATH, type Box, type Element, type SlideSize } from '@/lib/report-pages';
 import { buildPages, isSurveyStyle } from '@/lib/report-layout';
+import MarkedImage from '@/components/reports/MarkedImage';
 
 interface Props {
   report: Report;
@@ -159,12 +160,7 @@ function SlideElement({ el, size }: { el: Element; size: SlideSize }) {
     case 'photo':
       return (
         <div className="overflow-hidden bg-gray-100" style={boxStyle(el.box)}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={el.photo.url || el.photo.preview || ''}
-            alt={el.photo.caption || ''}
-            className="w-full h-full object-cover"
-          />
+          <MarkedImage src={el.photo.url || el.photo.preview || ''} alt={el.photo.caption || ''} marks={el.photo.marks} />
           {el.badge && (
             <span
               className="absolute text-white font-bold text-center"

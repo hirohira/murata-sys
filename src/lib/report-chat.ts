@@ -11,6 +11,7 @@
  * コメント：写真のあとに書いたコメントは、直前に添付した写真の組の説明になる
  */
 import type { PhotoCategory, ReportType } from '@/types';
+import { sanitizeMarks, type PhotoMark } from '@/lib/photo-marks';
 
 export type ChatSectionKey = '全景' | '現状' | '原因' | '散水試験' | '対策' | 'その他';
 
@@ -88,6 +89,8 @@ export interface ChatPhoto {
   path: string;
   /** 写真ごとの解説（「話しながら撮る」で話した内容。あとから手で直せる） */
   note?: string;
+  /** 写真への書き込み（丸・矢印・線で囲う） */
+  marks?: PhotoMark[];
 }
 
 /** 写真ごとの解説をまとめた文（AIが使えないときの説明文に使う） */
@@ -284,6 +287,7 @@ export function sanitizeMessages(input: unknown): ChatMessage[] | null {
           url: String(p.url),
           path: String(p.path),
           ...(typeof p.note === 'string' && p.note.trim() ? { note: p.note.trim().slice(0, 300) } : {}),
+          ...(sanitizeMarks(p.marks) ? { marks: sanitizeMarks(p.marks) } : {}),
         }));
       out.push({ ...base, kind: 'photos', photos });
     } else if (m.kind === 'text' && typeof m.text === 'string') {

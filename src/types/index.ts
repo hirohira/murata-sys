@@ -1,3 +1,4 @@
+import type { PhotoMark } from '@/lib/photo-marks';
 // MURATA 日報・報告書システム — 共通型定義
 
 export type UserRole = 'admin' | 'manager' | 'worker';
@@ -127,6 +128,7 @@ export interface ChapterPhoto {
   sort_order: number;
   tag?: PhotoTag;      // 完了報告書: 施工前/施工後タグ
   group?: number;      // 調査報告書様式: 同じ番号の写真は一続き（遠景→アップ）。行ごとのコメントにも使う
+  marks?: PhotoMark[]; // 写真への書き込み（丸・矢印・線で囲う）
 }
 
 export interface ReportChapter {

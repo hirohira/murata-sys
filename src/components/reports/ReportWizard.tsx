@@ -581,6 +581,7 @@ export default function ReportWizard({ initialReport }: { initialReport?: Report
           sort_order: p.sort_order,
           ...(p.tag ? { tag: p.tag } : {}),
           ...(typeof p.group === 'number' ? { group: p.group } : {}),
+          ...(p.marks?.length ? { marks: p.marks } : {}),
         })),
       }));
 
