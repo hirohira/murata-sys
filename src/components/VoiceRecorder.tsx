@@ -45,13 +45,20 @@ export default function VoiceRecorder({ value, onChange, compact = false }: Prop
         if (e.data.size > 0) chunksRef.current.push(e.data);
       };
 
+      const startedAt = Date.now();
       mediaRecorder.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
         const blob = new Blob(chunksRef.current, { type: mimeType });
+        // すぐ止めると音声がほぼ空になり、OpenAI が「短すぎる」と 400 を返すので、送る前に止める
+        if (Date.now() - startedAt < 1000 || blob.size < 1000) {
+          alert("録音が短すぎました。マイクを押してから1秒以上話してください。");
+          return;
+        }
         await transcribeAudio(blob);
       };
 
-      mediaRecorder.start(1000);
+      // 区切り（timeslice）を付けると iPhone では壊れた音声になり OpenAI が 400 を返すため、止めたときに1つにまとめて受け取る
+      mediaRecorder.start();
       setIsRecording(true);
       setRecordingTime(0);
 
